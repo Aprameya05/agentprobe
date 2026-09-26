@@ -1,26 +1,18 @@
 """
 AgentProbe -- AI-generated fix code
 
-For each recommendation, calls Groq (llama-3.3-70b) to generate the exact
-copy-paste code that would fix the issue on the audited site.
+For each recommendation, calls the LLM (Groq or OpenAI, see llm.py) to generate
+the exact copy-paste code that would fix the issue on the audited site.
 
 Results are added to the report's recommendations list as `fix_code`.
 """
 
 from __future__ import annotations
 
-import os
 from typing import Optional
 
-try:
-    from groq import AsyncGroq
-    _groq_available = True
-except ImportError:
-    _groq_available = False
-
+from . import llm
 from .models import Recommendation
-
-GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 
 
 _SYSTEM = """You are an expert web developer helping a site become AI-agent-friendly.
@@ -36,12 +28,11 @@ async def generate_fix_code(
     rec: Recommendation,
     site_url: str,
 ) -> Optional[str]:
-    """Return a code snippet string or None if Groq is unavailable / fails."""
-    if not _groq_available or not GROQ_API_KEY:
+    """Return a code snippet string or None if the LLM is unconfigured / fails."""
+    if not llm.is_configured():
         return None
 
     try:
-        client = AsyncGroq(api_key=GROQ_API_KEY)
         prompt = (
             f"Site URL: {site_url}\n"
             f"Dimension: {rec.dimension}\n"
@@ -49,16 +40,7 @@ async def generate_fix_code(
             f"Detail: {rec.detail}\n\n"
             "Generate the exact code snippet to fix this issue."
         )
-        resp = await client.chat.completions.create(
-            model="openai/gpt-oss-120b",
-            messages=[
-                {"role": "system", "content": _SYSTEM},
-                {"role": "user", "content": prompt},
-            ],
-            max_tokens=400,
-            temperature=0.1,
-        )
-        code = resp.choices[0].message.content.strip()
+        code = await llm.chat(llm.models()[0], _SYSTEM, prompt, max_tokens=400)
         return code if code else None
     except Exception:
         return None
@@ -70,7 +52,7 @@ async def enrich_recommendations_with_fixes(
 ) -> list[dict]:
     """
     Return serializable dicts of recommendations with fix_code added.
-    Runs all Groq calls concurrently.
+    Runs all LLM calls concurrently.
     """
     import asyncio
     tasks = [generate_fix_code(r, site_url) for r in recs]

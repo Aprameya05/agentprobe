@@ -1,9 +1,9 @@
 """
-AgentProbe -- LLM decision loop (Groq, free tier)
+AgentProbe -- LLM decision loop (Groq or OpenAI, see api/llm.py)
 
-Model priority:
-  1. openai/gpt-oss-120b  (replaces llama-3.3-70b-versatile, deprecated 08/16/26)
-  2. openai/gpt-oss-20b   (replaces llama-3.1-8b-instant, deprecated 08/16/26)
+Model priority comes from llm.models(): the primary model first, then fallbacks.
+  Groq:   openai/gpt-oss-120b -> openai/gpt-oss-20b
+  OpenAI: gpt-4.1-mini -> gpt-4o-mini
 
 Groq free tier: 14,400 requests/day, 6000 tokens/min per model.
 Each decision step uses ~400-600 tokens. Well within limits.
@@ -12,16 +12,10 @@ Each decision step uses ~400-600 tokens. Well within limits.
 from __future__ import annotations
 
 import json
-import os
 import re
 from typing import Any
 
-from groq import AsyncGroq
-
-_groq = AsyncGroq(api_key=os.environ.get("GROQ_API_KEY", ""))
-
-PRIMARY_MODEL = "openai/gpt-oss-120b"
-FALLBACK_MODEL = "openai/gpt-oss-20b"
+from .. import llm
 
 SYSTEM_PROMPT = """You are an AI agent browsing a website. Complete the assigned task efficiently.
 
@@ -52,7 +46,7 @@ async def claude_decide(
     step_index: int,
 ) -> dict[str, Any]:
     """
-    Ask Groq/Llama what to do next given the current page state.
+    Ask the LLM what to do next given the current page state.
     Returns parsed action dict.
     """
     history_text = "\n".join(
@@ -79,19 +73,10 @@ Decide the next action (respond with JSON only):"""
 
     import asyncio
     last_err = "unknown"
-    for model in [PRIMARY_MODEL, FALLBACK_MODEL]:
+    for model in llm.models():
         for attempt in range(3):  # up to 3 retries per model on rate limit
             try:
-                resp = await _groq.chat.completions.create(
-                    model=model,
-                    messages=[
-                        {"role": "system", "content": SYSTEM_PROMPT},
-                        {"role": "user", "content": user_message},
-                    ],
-                    max_tokens=350,
-                    temperature=0.1,
-                )
-                text = resp.choices[0].message.content.strip()
+                text = await llm.chat(model, SYSTEM_PROMPT, user_message, max_tokens=350)
                 return _parse_response(text)
             except Exception as e:
                 err = str(e)

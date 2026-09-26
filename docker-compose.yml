@@ -1,23 +1,25 @@
-version: "3.9"
+# Full stack on Docker: API (with headless Chromium) + dashboard.
+# Requires a .env file (copy from .env.example) with DATABASE_URL and a
+# GROQ_API_KEY or OPENAI_API_KEY.
+#
+#   docker compose up -d --build   ->  dashboard http://localhost:3000, API http://localhost:8000
 
-# Full local stack for development.
-# Requires .env file (copy from .env.example).
+name: agentprobe
 
 services:
   api:
     build:
       context: .
       dockerfile: api/Dockerfile
+      target: browser
     ports:
       - "8000:8000"
     env_file: .env
     environment:
-      - DATABASE_URL=${DATABASE_URL}
-      - GROQ_API_KEY=${GROQ_API_KEY}
-      - WORKER_SECRET=${WORKER_SECRET:-dev-secret}
+      # Audits run inside this container: GitHub Actions workers can't reach localhost
+      - GITHUB_PAT=
       - API_BASE_URL=http://localhost:8000
-    volumes:
-      - ./api:/app/api:ro
+      - WORKER_SECRET=${WORKER_SECRET:-dev-secret}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
@@ -26,14 +28,12 @@ services:
       retries: 3
 
   dashboard:
-    image: node:20-slim
-    working_dir: /app
-    command: sh -c "npm install && npm run dev"
+    build:
+      context: ./dashboard
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000
     ports:
-      - "3000:3000"
-    volumes:
-      - ./dashboard:/app
-    environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:8000
+      - "3000:80"
     depends_on:
       - api
+    restart: unless-stopped

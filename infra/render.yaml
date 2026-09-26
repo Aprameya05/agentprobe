@@ -11,6 +11,10 @@ services:
         sync: false          # set in Render dashboard
       - key: GROQ_API_KEY
         sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: LLM_PROVIDER    # groq | openai; empty = whichever key is set
+        sync: false
       - key: WORKER_SECRET
         generateValue: true
       - key: GITHUB_PAT

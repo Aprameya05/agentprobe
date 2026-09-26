@@ -1,0 +1,11 @@
+.git
+.claude
+.github
+.env
+.env.*
+!.env.example
+dashboard
+docs
+k6
+**/__pycache__
+**/*.pyc

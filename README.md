@@ -343,7 +343,7 @@ agentprobe/
 
 ## Quickstart (local)
 
-**Prerequisites:** Docker, Python 3.10+, a Groq API key (free at console.groq.com), a Neon account (free at neon.tech).
+**Prerequisites:** Docker, a Groq API key (free at console.groq.com) or an OpenAI API key, a Neon account (free at neon.tech).
 
 ```bash
 # 1. Clone
@@ -356,14 +356,18 @@ psql $DATABASE_URL -f infra/schema.sql
 
 # 3. Configure environment
 cp .env.example .env
-# Fill in: GROQ_API_KEY, DATABASE_URL, WORKER_SECRET
+# Fill in: DATABASE_URL, WORKER_SECRET, and GROQ_API_KEY or OPENAI_API_KEY
 
-# 4. Start the full stack
-docker compose up -d
+# 4. Start the full stack (API with headless Chromium + dashboard)
+docker compose up -d --build
 
 # 5. Open dashboard
 # http://localhost:3000
 ```
+
+Locally, audits run inside the API container (docker compose forces `GITHUB_PAT` empty),
+because GitHub Actions workers cannot post results back to `localhost`.
+Switch LLM provider by changing `.env` and running `docker compose up -d api`.
 
 **Or run the API standalone (no Docker):**
 
@@ -449,7 +453,8 @@ cd dashboard && npm run build
 **GitHub Actions secrets (required for the audit worker):**
 
 ```
-GROQ_API_KEY      your Groq API key
+GROQ_API_KEY      your Groq API key     } one of these
+OPENAI_API_KEY    your OpenAI API key   }
 WORKER_SECRET     same value as WORKER_SECRET on Render (authenticates worker POST requests)
 ```
 
@@ -459,8 +464,13 @@ WORKER_SECRET     same value as WORKER_SECRET on Render (authenticates worker PO
 
 ```bash
 # Required
-GROQ_API_KEY=gsk_...            # Free at console.groq.com
+GROQ_API_KEY=gsk_...            # Free at console.groq.com  } set one, or both
+OPENAI_API_KEY=sk-...           # platform.openai.com       } and pick with LLM_PROVIDER
 DATABASE_URL=postgresql://...   # Free at neon.tech
+
+# Optional LLM settings
+LLM_PROVIDER=groq               # groq | openai; empty = whichever key is set (Groq first)
+LLM_MODEL=                      # comma-separated override; OpenAI models must be non-reasoning
 
 # Required for GitHub Actions compute
 GITHUB_PAT=ghp_...              # Personal access token with repo + workflow scopes
