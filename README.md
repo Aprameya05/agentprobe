@@ -276,20 +276,6 @@ k6 is a load testing tool that simulates many concurrent users hitting the API. 
 
 ---
 
-## Seven task templates
-
-```
-PRICING_DISCOVERY     Find and extract pricing for at least one plan with currency + period.
-CHECKOUT_INITIATION   Reach a checkout, payment, or subscription confirmation page.
-CONTACT_EXTRACTION    Find at least one direct contact method (email, phone, chat, form).
-DEMO_BOOKING          Reach a scheduling page or successfully submit a demo/trial request.
-POLICY_RETRIEVAL      Extract key terms from the refund, return, or cancellation policy.
-SUPPORT_ROUTING       Reach a support ticket form or help center.
-API_DISCOVERY         Reach API reference docs or a developer portal.
-```
-
----
-
 ## Repo structure
 
 ```
