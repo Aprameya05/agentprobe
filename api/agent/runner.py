@@ -31,7 +31,7 @@ from ..models import (
 )
 from ..scoring import compute_ars, generate_recommendations
 from ..fixcode import enrich_recommendations_with_fixes
-from .browser import BrowserSession
+from .browser import BrowserSession, HttpSession
 from .claude_loop import claude_decide
 from .parseability import analyze_parseability
 from ..tasks.registry import TASK_REGISTRY
@@ -60,7 +60,18 @@ async def run_audit_inprocess(
 
         task_results: list[TaskResult] = []
 
-        async with BrowserSession() as session:
+        try:
+            session_cm = BrowserSession()
+            session = await session_cm.__aenter__()
+        except Exception as exc:  # Chromium missing -> reduced HTTP-only audit
+            await _post_event(client, audit_id, {
+                "event_type": "degraded",
+                "message": f"Browser unavailable ({type(exc).__name__}); running reduced HTTP-only audit.",
+            })
+            session_cm = HttpSession()
+            session = await session_cm.__aenter__()
+
+        try:
             # Static parseability analysis on root URL
             await _post_event(client, audit_id, {"event_type": "parseability_start"})
             parseability = await analyze_parseability(session, url)
@@ -90,6 +101,8 @@ async def run_audit_inprocess(
                     client=client,
                 )
                 task_results.append(result)
+        finally:
+            await session_cm.__aexit__(None, None, None)
 
         ars = compute_ars(task_results, parseability)
         recs = generate_recommendations(ars, task_results, parseability)

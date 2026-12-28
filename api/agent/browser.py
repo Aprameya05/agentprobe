@@ -11,13 +11,17 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Optional
 
-from playwright.async_api import (
-    Browser,
-    BrowserContext,
-    Page,
-    Playwright,
-    async_playwright,
-)
+try:  # Playwright is optional: the API image runs a reduced HTTP-only audit without it
+    from playwright.async_api import (
+        Browser,
+        BrowserContext,
+        Page,
+        Playwright,
+        async_playwright,
+    )
+except ImportError:  # pragma: no cover
+    Browser = BrowserContext = Page = Playwright = Any  # type: ignore
+    async_playwright = None  # type: ignore
 
 
 class BrowserSession:
@@ -37,6 +41,8 @@ class BrowserSession:
         self.page: Optional[Page] = None
 
     async def __aenter__(self) -> "BrowserSession":
+        if async_playwright is None:
+            raise RuntimeError("playwright is not installed")
         self._playwright = await async_playwright().start()
         self._browser = await self._playwright.chromium.launch(
             headless=True,
@@ -228,3 +234,129 @@ class BrowserSession:
             await asyncio.sleep(2)
 
         return went_back
+
+
+# ---------------------------------------------------------------------------
+# HTTP-only fallback session (no JavaScript, no Chromium)
+# ---------------------------------------------------------------------------
+
+import re as _re
+from urllib.parse import urljoin as _urljoin
+
+import httpx as _httpx
+from bs4 import BeautifulSoup as _BS
+
+
+class _HttpPage:
+    """Minimal stand-in for the subset of Playwright's Page the runner uses."""
+
+    def __init__(self, client: "_httpx.AsyncClient"):
+        self._c = client
+        self.url = ""
+        self._html = ""
+        self._history: list[str] = []
+
+    async def goto(self, url: str, **_: Any) -> None:
+        r = await self._c.get(url)
+        if self.url:
+            self._history.append(self.url)
+        self.url = str(r.url)
+        self._html = r.text
+
+    async def content(self) -> str:
+        return self._html
+
+    async def go_back(self) -> None:
+        if self._history:
+            await self.goto(self._history.pop())
+            if self._history:
+                self._history.pop()
+
+
+class HttpSession:
+    """Reduced-scope session used when Chromium is unavailable (degraded audit)."""
+
+    degraded = True
+
+    def __init__(self):
+        self.page: _HttpPage | None = None
+        self._client: _httpx.AsyncClient | None = None
+
+    async def __aenter__(self) -> "HttpSession":
+        self._client = _httpx.AsyncClient(
+            headers={"User-Agent": "Mozilla/5.0 (compatible; AgentProbe/1.0; +https://github.com/Aprameya05/agentprobe)"},
+            follow_redirects=True,
+            timeout=20.0,
+        )
+        self.page = _HttpPage(self._client)
+        return self
+
+    async def __aexit__(self, *args) -> None:
+        if self._client:
+            await self._client.aclose()
+
+    def _soup(self):
+        return _BS(self.page._html or "", "lxml")
+
+    async def get_page_summary(self) -> dict[str, Any]:
+        soup = self._soup()
+        base = self.page.url
+
+        def txt(el, n=100):
+            return " ".join(el.get_text(" ", strip=True).split())[:n]
+
+        links = []
+        for a in soup.find_all("a", href=True):
+            t = txt(a) or (a.get("aria-label") or "")
+            h = _urljoin(base, a["href"])
+            if t and h.startswith("http"):
+                links.append({"text": t, "href": h})
+            if len(links) >= 25:
+                break
+        buttons = [
+            {"label": (txt(b) or b.get("aria-label") or b.get("value") or "")[:80], "tag": b.name}
+            for b in soup.select("button, [role=button], input[type=submit], input[type=button]")
+        ]
+        buttons = [b for b in buttons if b["label"]][:20]
+        inputs = [
+            {
+                "type": i.get("type") or i.name,
+                "name": i.get("name") or i.get("id") or i.get("aria-label") or i.get("placeholder") or "",
+                "required": i.has_attr("required"),
+            }
+            for i in soup.select("input:not([type=hidden]), textarea, select")
+        ][:10]
+        headings = [{"level": h.name.upper(), "text": txt(h)} for h in soup.select("h1, h2, h3") if txt(h)][:8]
+        for t in soup(["script", "style", "noscript"]):
+            t.decompose()
+        body = " ".join((soup.body or soup).get_text(" ", strip=True).split())[:1500]
+        prices = [
+            txt(e) for e in soup.select('[class*="price"], [class*="cost"], [class*="plan"], [data-price]')
+            if _re.search(r"[$€£¥\d]", txt(e))
+        ][:8]
+        return {
+            "url": base,
+            "title": soup.title.get_text(strip=True) if soup.title else "",
+            "headings": headings,
+            "links": links,
+            "buttons": buttons,
+            "inputs": inputs,
+            "prices": prices,
+            "body_snippet": body,
+            "note": "HTTP-only mode: JavaScript is not executed.",
+        }
+
+    async def execute_action(self, action: str, target: Optional[str], value: Optional[str]) -> bool:
+        if action == "back" or (action == "navigate" and (target or "").startswith("back")):
+            await self.page.go_back()
+            return True
+        if action == "navigate" and target:
+            await self.page.goto(_urljoin(self.page.url, target))
+        elif action == "click" and target:
+            tl = target.strip().lower()
+            for a in self._soup().find_all("a", href=True):
+                label = (" ".join(a.get_text(" ", strip=True).split()) or a.get("aria-label") or "").lower()
+                if label and (tl == label or tl in label or label in tl):
+                    await self.page.goto(_urljoin(self.page.url, a["href"]))
+                    break
+        return False

@@ -577,6 +577,18 @@ def _compute_delta(a: dict, b: dict) -> dict:
 
 
 async def _dispatch_worker(audit_id: str, url: str, tasks: list[str]) -> None:
+    try:
+        await _dispatch_worker_inner(audit_id, url, tasks)
+    except Exception as exc:  # never leave an audit stuck in "queued"
+        logger.exception("audit %s crashed during dispatch", audit_id)
+        try:
+            await db.fail_audit(audit_id, f"{type(exc).__name__}: {exc}")
+            await _broadcast(audit_id, {"event_type": "error", "message": str(exc)})
+        except Exception:
+            pass
+
+
+async def _dispatch_worker_inner(audit_id: str, url: str, tasks: list[str]) -> None:
     """
     Async fire-and-forget: trigger GitHub Actions workflow_dispatch.
     Falls back to in-process agent (useful for local dev or if GitHub fails).

@@ -19,7 +19,7 @@ inputs:
     default: "60"
   api-url:
     description: "AgentProbe API base URL"
-    default: "https://agentprobe-api.up.railway.app"
+    default: "https://agentprobe-api.onrender.com"
   groq-api-key:
     description: "Groq API key for the browser agent"
     required: true

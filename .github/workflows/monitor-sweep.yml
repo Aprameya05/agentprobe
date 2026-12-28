@@ -16,7 +16,7 @@ jobs:
     steps:
       - name: Ping monitor tick endpoint
         env:
-          API_URL: ${{ vars.API_URL || 'https://agentprobe-api.up.railway.app' }}
+          API_URL: ${{ vars.API_URL || 'https://agentprobe-api.onrender.com' }}
           WORKER_SECRET: ${{ secrets.WORKER_SECRET }}
         run: |
           curl -sf -X POST "$API_URL/internal/monitor/tick" \
